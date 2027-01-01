@@ -23,6 +23,11 @@ type Amount struct {
 	Currency Currency
 }
 
+// QuotedAmount encodes the amount field as a JSON string so that consumers
+// can read the decimal digits without converting them to floating point.
+// The embedded [Amount] accepts both strings and numbers when decoding.
+type QuotedAmount struct{ Amount }
+
 func FromMinor[T ~int | ~int8 | ~int16 | ~int32 | ~int64](v T, currency Currency) Amount {
 	return Amount{Minor: int64(v), Currency: currency}
 }
@@ -185,11 +190,25 @@ func (a *Amount) UnmarshalJSON(b []byte) (err error) {
 }
 
 func (a Amount) AppendJSON(b []byte) ([]byte, error) {
+	return a.appendJSON(b, false)
+}
+
+func (a QuotedAmount) AppendJSON(b []byte) ([]byte, error) {
+	return a.Amount.appendJSON(b, true)
+}
+
+func (a Amount) appendJSON(b []byte, quoted bool) ([]byte, error) {
 	b = append(b, `{"`...)
 	b = append(b, keyAmount...)
 	b = append(b, `":`...)
 
+	if quoted {
+		b = append(b, '"')
+	}
 	b = fpdecimal.AppendFixedPointDecimal(b, a.Minor, a.Currency.Exponent())
+	if quoted {
+		b = append(b, '"')
+	}
 
 	b = append(b, `,"`...)
 	b = append(b, keyCurrency...)
@@ -203,6 +222,8 @@ func (a Amount) AppendJSON(b []byte) ([]byte, error) {
 }
 
 func (a Amount) MarshalJSON() ([]byte, error) { return a.AppendJSON(make([]byte, 0, 100)) }
+
+func (a QuotedAmount) MarshalJSON() ([]byte, error) { return a.AppendJSON(make([]byte, 0, 100)) }
 
 const NumBytes = 8 + 1
 

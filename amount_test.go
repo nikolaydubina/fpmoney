@@ -560,6 +560,47 @@ func TestMarshalJSON(t *testing.T) {
 	}
 }
 
+func TestQuotedAmountJSON(t *testing.T) {
+	for _, tc := range []struct {
+		value fpmoney.Amount
+		want  string
+	}{
+		{fpmoney.FromMinor(12845, fpmoney.ARS), `{"amount":"128.45","currency":"ARS"}`},
+		{fpmoney.FromMinor(-1, fpmoney.BHD), `{"amount":"-0.001","currency":"BHD"}`},
+		{fpmoney.FromMinor(0, fpmoney.SGD), `{"amount":"0","currency":"SGD"}`},
+		{fpmoney.FromMinor(int64(9007199254740993), fpmoney.KRW), `{"amount":"9007199254740993","currency":"KRW"}`},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			q := fpmoney.QuotedAmount{Amount: tc.value}
+			got, err := json.Marshal(q)
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("Marshal: got %s, %v, want %s", got, err, tc.want)
+			}
+			appended, err := q.AppendJSON([]byte("prefix"))
+			if err != nil || string(appended) != "prefix"+tc.want {
+				t.Errorf("AppendJSON: got %s, %v", appended, err)
+			}
+			var decoded fpmoney.QuotedAmount
+			if err := json.Unmarshal(got, &decoded); err != nil || decoded != q {
+				t.Errorf("Unmarshal: got %v, %v, want %v", decoded, err, q)
+			}
+		})
+	}
+}
+
+func ExampleQuotedAmount() {
+	a := fpmoney.FromMinor(12845, fpmoney.ARS)
+	b, err := json.Marshal(struct {
+		Number fpmoney.Amount
+		Text   fpmoney.QuotedAmount
+	}{a, fpmoney.QuotedAmount{Amount: a}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(string(b))
+	// Output: {"Number":{"amount":128.45,"currency":"ARS"},"Text":{"amount":"128.45","currency":"ARS"}}
+}
+
 func FuzzJSON_MarshalUnmarshal(f *testing.F) {
 	currencies := [...]fpmoney.Currency{
 		fpmoney.KRW,
@@ -598,6 +639,20 @@ func FuzzJSON_MarshalUnmarshal(f *testing.F) {
 
 		if x != q {
 			t.Error(x, q, v, c, s)
+		}
+
+		var quoted fpmoney.QuotedAmount
+		if err := json.Unmarshal(s, &quoted); err != nil || quoted.Amount != q {
+			t.Errorf("decoding %s returned %v, %v, want %v", s, quoted, err, q)
+		}
+
+		s, err = json.Marshal(fpmoney.QuotedAmount{Amount: q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		quoted = fpmoney.QuotedAmount{}
+		if err := json.Unmarshal(s, &quoted); err != nil || quoted.Amount != q {
+			t.Errorf("round-trip of %s returned %v, %v, want %v", s, quoted, err, q)
 		}
 	})
 }
